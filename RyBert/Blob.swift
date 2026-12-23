@@ -33,12 +33,13 @@ class Blob {
         blob_type(active: true, sprite: SKSpriteNode(), x: 1,y: 0, c : -7, speed: 1, previousDx : 0)
     ]
    
-    private var gamegrid = GameGrid(withLevel: 1)
+    private let gamegrid: GameGrid
     
     
     // Initialize blob sprites and physics
     
-    init(withScene theScene: SKScene) {
+    init(withScene theScene: SKScene, grid: GameGrid) {
+        gamegrid = grid
     
     self.master_blob = SKSpriteNode(imageNamed: "blob")
     if let master_blob = master_blob {

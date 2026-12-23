@@ -15,8 +15,8 @@ class QbertClass {
     
     private var qbert_x = 6
     private var qbert_y = 0
-    private var gamegrid = GameGrid(withLevel: 1)
-    private var myScene : SKScene?
+    private let gamegrid: GameGrid
+    private weak var myScene: SKScene?
     private var jumpCounter = 0
     
     
@@ -28,7 +28,8 @@ class QbertClass {
    
     
     
-    init(withScene theScene: SKScene) {
+    init(withScene theScene: SKScene, grid: GameGrid) {
+        gamegrid = grid
         
         myScene = theScene
         
@@ -92,6 +93,8 @@ class QbertClass {
     
     func reset()
     {
+        qbert?.removeAllActions()
+        qbert?.size = GameConstants.qbertSize
         qbert_x = 6
         qbert_y = 0
         let p = gamegrid.convertToScreenFromGrid(X: qbert_x, Y: qbert_y)
@@ -102,6 +105,23 @@ class QbertClass {
         qbert?.isHidden = false
     }
     
+    func playAttractDemo() {
+        guard let qbert else { return }
+        let path = [(6, 0), (5, 1), (6, 2), (7, 3), (8, 4), (7, 3), (6, 2), (5, 1), (6, 0)]
+        var actions: [SKAction] = []
+        for (from, to) in zip(path, path.dropFirst()) {
+            let start = gamegrid.convertToScreenFromGrid(X: from.0, Y: from.1)
+            let end = gamegrid.convertToScreenFromGrid(X: to.0, Y: to.1)
+            let right = end.x > start.x
+            let up = end.y > start.y
+            let texture = SKTexture(imageNamed: up ? (right ? "qbertRU" : "qbertLU") : (right ? "qbertR" : "qbert"))
+            let midpoint = CGPoint(x: (start.x + end.x) / 2, y: max(start.y, end.y) + 25)
+            actions += [.setTexture(texture), .move(to: midpoint, duration: 0.13),
+                        .move(to: end, duration: 0.18), .wait(forDuration: 0.12)]
+        }
+        qbert.run(.sequence(actions), withKey: "attractDemo")
+    }
+
     func flyingQbert()
     {
         let np = CGPoint(x: 0, y: GameConstants.flyY)
@@ -141,6 +161,7 @@ class QbertClass {
         
         let h = tap.x - p.x
         let v = tap.y - p.y
+        guard h != 0, v != 0 else { return }
         
         var height : CGFloat = 0
         var side : CGFloat = 0
@@ -232,85 +253,30 @@ class QbertClass {
         
         
         
-        if fall
-        {
-            let jump = SKAction.sequence([jumpA, jumpB])
-            
-            DispatchQueue.main.asyncAfter(deadline: .now() + GameConstants.fallDuration) {
-                self.qbert?.zPosition = -1
-            }
-            
-            let fall = SKAction.moveTo(y: GameConstants.fallY, duration: GameConstants.fallDuration)
-            qbert?.run(SKAction.sequence([jump, fall]))
-            
-            
-            self.qbert?.run(soundFall)
-            
-            let event = ["fall": "qbert"]
-            let notification = Notification(name: .gameEvent, object: nil, userInfo: event)
-            NotificationCenter.default.post(notification)
-            
-            // Reset Q*bert position to start
-            qbert_x = 6
-            qbert_y = 0
-            
-            
-            
-            
+        if fall {
+            let moveBehindBoard = SKAction.run { [weak self] in self?.qbert?.zPosition = -1 }
+            let drop = SKAction.moveTo(y: GameConstants.fallY, duration: GameConstants.fallDuration)
+            qbert?.run(.sequence([jumpA, jumpB, moveBehindBoard, drop]))
+            qbert?.run(soundFall)
+            postEvent("fall", value: "qbert")
+        } else {
+            let land = SKAction.run { [weak self] in self?.finishJump() }
+            qbert?.run(.sequence([jumpA, jumpB, jump5, land]), withKey: "jump")
+            qbert?.run(soundJump)
         }
-        else
-        {
-            // Handle successful jump - change tile color and check for disk
-            
-            let jump = SKAction.sequence([jumpA, jumpB, jump5])
-            
-            DispatchQueue.main.asyncAfter(deadline: .now() + GameConstants.fallDuration) {
-                
-                if self.gamegrid.getTile(X: self.qbert_x, Y: self.qbert_y) == 1 {
-                    
-                    let event = ["Tile": "Left"]
-                    let notification = Notification(name: .gameEvent, object: nil, userInfo: event)
-                    NotificationCenter.default.post(notification)
-                    
-                }
-                
-                if self.gamegrid.getTile(X: self.qbert_x, Y: self.qbert_y) == self.gamegrid.diskLeft {
-                    
-                    // Flying disk!
-                    self.gamegrid.setTile(X: self.qbert_x, Y: self.qbert_y, tile : 0)
-                    let event = ["Disk": "left"]
-                    let notification = Notification(name: .gameEvent, object: nil, userInfo: event)
-                    NotificationCenter.default.post(notification)
-                   
-                    
-                    
-                }
-                
-                if self.gamegrid.getTile(X: self.qbert_x, Y: self.qbert_y) == self.gamegrid.diskRight {
-                    
-                    // Flying disk!
-                    self.gamegrid.setTile(X: self.qbert_x, Y: self.qbert_y, tile : 0)
-                    
-                    let event = ["Disk": "right"]
-                    let notification = Notification(name: .gameEvent, object: nil, userInfo: event)
-                    NotificationCenter.default.post(notification)
-                    
-                    
-                }
-                
-                
-                self.jumpCounter = 0
-            }
-            
-            self.qbert?.run(soundJump)
-            qbert?.run(jump, withKey: "jump")
+    }
+
+    private func finishJump() {
+        jumpCounter = 0
+        switch gamegrid.getTile(X: qbert_x, Y: qbert_y) {
+        case gamegrid.diskLeft: postEvent("Disk", value: "left")
+        case gamegrid.diskRight: postEvent("Disk", value: "right")
+        default: postEvent("Tile", value: "landed")
         }
-        
-        
-        
+    }
+
+    private func postEvent(_ name: String, value: String) {
+        guard let myScene else { return }
+        NotificationCenter.default.post(name: .gameEvent, object: myScene, userInfo: [name: value])
     }
 }
-
-
-
-

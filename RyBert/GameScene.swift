@@ -10,7 +10,12 @@ import GameplayKit
 
 class GameScene: SKScene, SKPhysicsContactDelegate {
     
-    private var statusLabel : SKLabelNode?
+    private let message = SKSpriteNode()
+    private let attractDisplay = SKNode()
+    private let attractPrompt = SKSpriteNode()
+    private let cyan = UIColor(red: 0.27, green: 0.95, blue: 1, alpha: 1)
+    private let amber = UIColor(red: 1, green: 0.82, blue: 0.24, alpha: 1)
+    private let coral = UIColor(red: 1, green: 0.35, blue: 0.36, alpha: 1)
     private var arrows : SKSpriteNode?
     
     
@@ -33,7 +38,7 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
     private var scoreLabel : SKLabelNode?
     
     private var inactivityCounter = 1
-    private var ticks = 0
+    private var gameObserver: NSObjectProtocol?
     
     
     private var round = 1
@@ -74,9 +79,11 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
     func didBegin(_ contact: SKPhysicsContact) {
         
         if GameState != .action { return }
-        let event = ["collision": "blob"]
-        let notification = Notification(name: .gameEvent, object: nil, userInfo: event)
-        NotificationCenter.default.post(notification)
+        QBert?.stop()
+        QBert?.showRude()
+        QBert?.gotoPosition()
+        GameStateCounter = 0
+        GameState = .died
         
     }
     
@@ -85,9 +92,8 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
     override func didMove(to view: SKView) {
         physicsWorld.contactDelegate = self
         
-        // Configure scene scaling and background
-        scene!.scaleMode = .aspectFit
-        scene!.backgroundColor = .black
+        backgroundColor = .black
+        guard gameObserver == nil else { return }
         
         // Initialize UI labels from scene
         self.scoreLabel = self.childNode(withName: "//scoreLabel") as? SKLabelNode
@@ -105,31 +111,17 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
             roundLabel.text = String(round)
         }
         
-        self.statusLabel = self.childNode(withName: "//statusLabel") as? SKLabelNode
-        if let statusLabel = self.statusLabel {
-            statusLabel.alpha = 0.0
-            // Enhance the status label appearance
-            statusLabel.fontName = "AvenirNext-Bold"
-            statusLabel.fontSize = 56
-            statusLabel.fontColor = .white
-            statusLabel.setScale(1.0)
-            
-            // Remove any background rectangle that might exist
-            removeStatusLabelBackground()
-            
-            // Add glow effect for visibility
-            setupStatusLabelGlow()
-        }
-        
-        Blobs = Blob(withScene: self)
-        Tiles = Tile(withScene: self)
-        
+        childNode(withName: "//statusLabel")?.isHidden = true
+        configureArcadeDisplay()
+
+        let grid = GameGrid(withLevel: level)
+        Grid = grid
+        Blobs = Blob(withScene: self, grid: grid)
+        Tiles = Tile(withScene: self, grid: grid)
+        TheSid = Sid(withScene: self, grid: grid)
+        QBert = QbertClass(withScene: self, grid: grid)
         Tiles?.drawTiles(round: round)
-        Grid = GameGrid(withLevel: level)
-       TheSid = Sid(withScene: self)
-        QBert = QbertClass(withScene: self)
-        
-        
+
         self.qbertLife1 = self.childNode(withName: "//qbertLife1") as? SKSpriteNode
         self.qbertLife2 = self.childNode(withName: "//qbertLife2") as? SKSpriteNode
         self.qbertLife3 = self.childNode(withName: "//qbertLife3") as? SKSpriteNode
@@ -155,255 +147,145 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
         let fadeArrowsInAndOut = SKAction.sequence([SKAction.fadeIn(withDuration: GameConstants.flashDuration), SKAction.wait(forDuration: GameConstants.flashDuration), SKAction.fadeOut(withDuration: GameConstants.flashDuration) ])
         
         
-        // Set up game event notification system
-        
-        NotificationCenter.default.addObserver(forName: .gameEvent, object: nil, queue: nil) {(notification) in
-            
-            
-            if let data = notification.userInfo as? [String: String] {
-                
-                for (name, thing) in data {
-                    
-                    if  name == "fall"
-                    {
-                        self.GameState = .died
-                        
-                        
-                        DispatchQueue.main.asyncAfter(deadline: .now() + GameConstants.deathDelay) {
-                            
-                            if self.lives > 0 {
-                                self.QBert!.reset()
-                            }
-                            else {
-                                self.QBert!.hide()
-                            }
-                            
-                        }
-                        print("\(name) -> \(thing) !")
-                        break
-                    }
-                    
-                    if name == "collision" && self.GameState == .action
-                    {
-                        
-                        self.QBert!.showRude()
-                        self.QBert!.gotoPosition()
-                        
-                        self.GameState = .died
-                        print("\(name) -> \(thing) !")
-                        break
-                    }
-                    
-                    if name == "Tile" {
-
-                        let p = self.QBert?.getPosition()
-                        self.drawAlternateTile(X: p!.0, Y: p!.1)
-                    }
-                    
-                    if name == "Disk" {
-                        
-                        DispatchQueue.main.asyncAfter(deadline: .now() + GameConstants.diskDelay) {
-                           
-                            self.GameState = .action
-                            let event = ["Tile": "fly"]
-                            let notification = Notification(name: .gameEvent, object: nil, userInfo: event)
-                            NotificationCenter.default.post(notification)
-                        }
-                        
-                        self.GameState = .flying
-                      
-                       
-                        
-                        if (thing == "left") {
-                            self.Tiles?.flyingDisk(left_side : true, qbertpos: (self.QBert?.getPosition())!)
-                        }
-                        else {
-                            self.Tiles?.flyingDisk(left_side : false, qbertpos: (self.QBert?.getPosition())!)
-                        }
-                        
-                        self.QBert?.flyingQbert()
-                        
-                       
-                    }
-                    
-                    //print("\(name) -> \(thing) !")
-                }
-            }
-            
+        gameObserver = NotificationCenter.default.addObserver(forName: .gameEvent, object: self, queue: nil) { [weak self] notification in
+            self?.handleGameEvent(notification)
         }
-        
-        // Play opening sound and start game timer
-        self.run(soundTune2)
-        
-        let _ = Timer.scheduledTimer(withTimeInterval: GameConstants.gameTimerInterval, repeats: true) { [self] timer in
-            
-            
-            
-            
-            ticks = ticks + 1
-            
-            if ticks == 4 { ticks = 0}
-            
-            switch GameState {
-                
-                
-            case .attract:
-              
-              
-                if GameStateCounter == 0
-                {
-                    status()
-                    Blobs!.hide()
-                    TheSid!.hide()
-                    QBert!.hideRude()
-                }
-                
-                
-                if (GameStateCounter % GameConstants.attractDanceInterval == 0)
-                {
-                    Tiles!.danceTiles()
-                }
-                
-                GameStateCounter = GameStateCounter + 1
-                
-                if (GameStateCounter % GameConstants.attractTextInterval == 0)
-                {
-                    let randomMessage = GameConstants.tapToPlayMessages.randomElement() ?? "Tap to Play"
-                    showPulsingMessage(randomMessage)
-                }
-                
-            case .gamestart:
-                prepareGame()
-                ResetGrid()
-                
-                status()
-                GameState = .levelstart
-                self.run(soundCoin)
-                
-            case .levelstart:
-                prepareLevel()
-                status()
-                GameStateCounter = 0
-                GameState = .getready
-                
-                
-            case .getready:
-                if GameStateCounter == 0
-                {
-                   
-                    
-                    status()
-                    QBert!.hideRude()
-                    Blobs!.hide()
-                    TheSid!.hide()
-                    Blobs!.reset(level: level)
-                    TheSid!.reset()
-                    let randomMessage = GameConstants.getReadyMessages.randomElement() ?? "Get Ready!"
-                    showMessage(randomMessage)
-                }
-                GameStateCounter = GameStateCounter + 1
-                if GameStateCounter == GameConstants.getReadyDelay {
-                    arrows?.isHidden = true
-                    GameState = .action
-                    GameStateCounter = 0
-                }
-                
-            case .action:
-                
-                if level > 1 {
-                    TheSid!.controlSid(qbert_position: (QBert?.getPosition())!)
-                }
-                Blobs!.controlBlobs()
-                
-                // Show arrow hints for new players who haven't moved yet
-                inactivityCounter = inactivityCounter + 1
-                if inactivityCounter % GameConstants.inactivityBlinkInterval == 0 {
-                if lives == GameConstants.maxLives { arrows?.isHidden = false;
-                    
-                    arrows?.run(SKAction.sequence([fadeArrowsInAndOut,fadeArrowsInAndOut,fadeArrowsInAndOut] ))
-                }
-                }
-                
-            case .died:
-                if GameStateCounter == 0
-                {
-                    QBert!.stop()
-                    Blobs!.stop()
-                    if level > 1 {
-                        TheSid!.stop()
-                        TheSid!.resetPosition()
-                    }
-                    lives = lives - 1
-                    status()
-                }
-                GameStateCounter = GameStateCounter + 1
-                if GameStateCounter == Int(GameConstants.deathDelay) {
-                    
-                    if lives == 0 {
-                        GameState = .gameover
-                        QBert!.hide()
-                    }
-                    else
-                    {
-                        GameState = .getready
-                    }
-                    GameStateCounter = 0
-                }
-                
-            case .levelcomplete:
-                if (GameStateCounter == 0) {
-                    self.run(soundTune)
-                    Tiles?.flashTiles()
-                    levelUp()
-                    status()
-                    let randomMessage = GameConstants.levelCompleteMessages.randomElement() ?? "Level Complete!"
-                    showCelebrationMessage(randomMessage)
-                }
-                else
-                {
-                    
-                    if GameStateCounter > GameConstants.levelCompleteDelay
-                    {
-                        GameStateCounter = 0
-                        GameState = .levelstart
-                        break
-                    }
-                }
-                GameStateCounter = GameStateCounter + 1
-                
-            case .flying:
-                
-                
-                status()
-                
-            case .gameover:
-                if GameStateCounter == 0
-                {
-                    let randomMessage = GameConstants.gameOverMessages.randomElement() ?? "Game Over"
-                    showMessage(randomMessage)
-                    GameStateCounter = 1
-                }
-                else
-                {
-                    if GameStateCounter == GameConstants.gameOverDelay {
-                        GameStateCounter = 0
-                        GameState = .attract
-                        break
-                        
-                    }
-                }
-                
-                GameStateCounter = GameStateCounter + 1
-                
-                status()
-                
-            }
-            
-            
-        }
-        
+        run(soundTune2)
+        run(.repeatForever(.sequence([
+            .wait(forDuration: GameConstants.gameTimerInterval),
+            .run { [weak self] in self?.stepGame(hint: fadeArrowsInAndOut) },
+        ])), withKey: "gameClock")
     }
-    
+
+    deinit {
+        if let gameObserver { NotificationCenter.default.removeObserver(gameObserver) }
+    }
+
+    private func handleGameEvent(_ notification: Notification) {
+        guard GameState == .action, let player = QBert,
+              let event = notification.userInfo as? [String: String] else { return }
+        if event["fall"] != nil {
+            GameStateCounter = 0
+            GameState = .died
+        } else if event["Tile"] != nil {
+            let (x, y) = player.getPosition()
+            drawAlternateTile(X: x, Y: y)
+        } else if let disk = event["Disk"] {
+            GameState = .flying
+            Tiles?.flyingDisk(left_side: disk == "left", qbertpos: player.getPosition())
+            player.flyingQbert()
+            run(.sequence([
+                .wait(forDuration: GameConstants.flyDuration + GameConstants.jumpDuration),
+                .run { [weak self] in
+                    guard let self, self.GameState == .flying else { return }
+                    self.GameState = .action
+                    let (x, y) = player.getPosition()
+                    self.drawAlternateTile(X: x, Y: y)
+                },
+            ]), withKey: "diskFlight")
+        }
+    }
+
+    private func stepGame(hint: SKAction) {
+        switch GameState {
+        case .attract:
+            if GameStateCounter == 0 {
+                status()
+                Blobs?.hide()
+                TheSid?.hide()
+                QBert?.hideRude()
+                showAttractMode()
+            }
+            GameStateCounter += 1
+
+        case .gamestart:
+            prepareGame()
+            status()
+            GameState = .levelstart
+            run(soundCoin)
+
+        case .levelstart:
+            prepareLevel()
+            status()
+            GameStateCounter = 0
+            GameState = .getready
+
+        case .getready:
+            if GameStateCounter == 0 {
+                QBert?.hideRude()
+                Blobs?.hide()
+                TheSid?.hide()
+                Blobs?.reset(level: level)
+                TheSid?.reset()
+                showMessage("PLAYER 1 READY", color: amber)
+            }
+            GameStateCounter += 1
+            if GameStateCounter >= GameConstants.getReadyDelay {
+                arrows?.isHidden = true
+                showMessage("GO!", color: cyan, hold: 0.35)
+                GameState = .action
+                GameStateCounter = 0
+            }
+
+        case .action:
+            if level > 1, let position = QBert?.getPosition() {
+                TheSid?.controlSid(qbert_position: position)
+            }
+            Blobs?.controlBlobs()
+            inactivityCounter += 1
+            if lives == GameConstants.maxLives,
+               inactivityCounter.isMultiple(of: GameConstants.inactivityBlinkInterval) {
+                arrows?.isHidden = false
+                arrows?.run(.repeat(hint, count: 3), withKey: "steeringHint")
+            }
+
+        case .died:
+            if GameStateCounter == 0 {
+                QBert?.stop()
+                Blobs?.stop()
+                TheSid?.stop()
+                lives -= 1
+                status()
+            }
+            GameStateCounter += 1
+            if Double(GameStateCounter) * GameConstants.gameTimerInterval >= GameConstants.deathDelay {
+                if lives == 0 {
+                    GameState = .gameover
+                    QBert?.hide()
+                } else {
+                    QBert?.reset()
+                    GameState = .getready
+                }
+                GameStateCounter = 0
+            }
+
+        case .levelcomplete:
+            if GameStateCounter == 0 {
+                run(soundTune)
+                Tiles?.flashTiles()
+                showMessage("ROUND CLEAR", color: cyan, hold: 1.65)
+            }
+            GameStateCounter += 1
+            if GameStateCounter > GameConstants.levelCompleteDelay {
+                levelUp()
+                GameState = .levelstart
+            }
+
+        case .flying:
+            break
+
+        case .gameover:
+            if GameStateCounter == 0 {
+                showMessage("GAME OVER", color: coral, hold: 2.6)
+            }
+            GameStateCounter += 1
+            if GameStateCounter >= GameConstants.gameOverDelay {
+                GameStateCounter = 0
+                GameState = .attract
+            }
+        }
+    }
+
     func ResetGrid() {
         
         // Reset the grid array
@@ -412,19 +294,14 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
     
     func prepareLevel() {
         
-        setLevelDetails()
-        Blobs!.reset(level: level)
-        QBert!.reset()
-        TheSid!.reset()
-        
-        // Delete any existing level and reset it to create a new one.
         ResetGrid()
-        Tiles!.drawTiles(round: round)
-        
-        // Reset positions and options
-        
-        Blobs!.reset(level: level)
-        TheSid!.reset()
+        if let grid = Grid {
+            level_count = grid.remainingColorChanges(target: level == 1 ? grid.blue : grid.red)
+        }
+        QBert?.reset()
+        Tiles?.drawTiles(round: round)
+        Blobs?.reset(level: level)
+        TheSid?.reset()
     }
     
     func prepareGame() {
@@ -439,7 +316,7 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
         
         round = round + 1
         
-        if round == GameConstants.roundsPerLevel {
+        if round > GameConstants.roundsPerLevel {
             round = 1
             level = level + 1
         }
@@ -476,245 +353,144 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
         
     }
     
-    func setLevelDetails() {
-        
-        switch level {
-        case 1 : level_count = GameConstants.level1TileCount
-        case 2 : level_count = GameConstants.level2PlusTileCount
-        case 3 : level_count = GameConstants.level2PlusTileCount
-        default : level_count = GameConstants.level2PlusTileCount
+    private func drawAlternateTile(X: Int, Y: Int) {
+        guard let grid = Grid else { return }
+        let target = level == 1 ? grid.blue : grid.red
+        guard let next = grid.advanceTile(X: X, Y: Y, target: target) else { return }
+        let point = grid.convertToScreenFromGrid(X: X, Y: Y)
+        Tiles?.generateAlternateTile(atPoint: CGPoint(x: point.x, y: point.y - GameConstants.gridTileOffset), tile: next)
+        level_count -= 1
+        score += GameConstants.pointsPerTile
+        scoreLabel?.text = String(score)
+        if level_count == 0 {
+            GameStateCounter = 0
+            GameState = .levelcomplete
+            Blobs?.stop()
+            TheSid?.stop()
         }
     }
-    
-    
-    func freshtile() {
-        self.level_count = self.level_count - 1
-        self.score = self.score + GameConstants.pointsPerTile
-        self.scoreLabel?.text = String(self.score)
-        
-        if self.level_count == 0 {
-            self.GameState = .levelcomplete
-        }
-    }
-    
-    func drawAlternateTile(X : Int, Y: Int)
-    {
-       
-        if Grid?.getTile(X: X, Y: Y) == 1 {
-            Grid?.setTile(X: X, Y: Y, tile: 2)
-            let p = Grid!.convertToScreenFromGrid(X: X, Y: Y)
-            Tiles!.generateAlternateTile(atPoint: CGPoint(x: p.x, y: p.y - GameConstants.gridTileOffset), tile: 2)
-            freshtile()
-        }
-        else
-        {
-            if level == 3 {
-                Grid?.setTile(X: X, Y: Y, tile: 3)
-                let p = Grid!.convertToScreenFromGrid(X: X, Y: Y)
-                Tiles!.generateAlternateTile(atPoint: CGPoint(x: p.x, y: p.y - GameConstants.gridTileOffset), tile: 3)
-                freshtile()
-            }
-            
-        }
-    }
-    
-    
-    
-    
-    func touchDown(atPoint pos : CGPoint) {
-        
-        // Handle touch input for Q*bert movement
-        if self.GameState == .action {
-            QBert?.moveQbert(tap: pos)
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = touches.first else { return }
+        if GameState == .attract {
+            attractDisplay.removeAction(forKey: "demo")
+            attractPrompt.removeAllActions()
+            attractDisplay.isHidden = true
+            QBert?.reset()
+            GameState = .gamestart
+        } else if GameState == .action {
+            QBert?.moveQbert(tap: touch.location(in: self))
             inactivityCounter = 0
         }
-        
-        if GameState == .attract {
-            GameState = .gamestart
+    }
+
+    // MARK: - Arcade display
+
+    private func configureArcadeDisplay() {
+        let archivedPosition = childNode(withName: "//statusLabel").map { node in
+            node.convert(CGPoint.zero, to: self)
         }
-        
+        message.position = archivedPosition ?? CGPoint(x: frame.midX, y: frame.midY)
+        message.zPosition = 100
+        message.alpha = 0
+        addChild(message)
+
+        attractDisplay.zPosition = 110
+        attractDisplay.isHidden = true
+        addChild(attractDisplay)
+
+        let title = SKSpriteNode()
+        setArcadeText("RYBERT", on: title, color: amber, pixelSize: 8)
+        title.position = CGPoint(x: frame.midX, y: frame.minY + frame.height * 0.17)
+        attractDisplay.addChild(title)
+
+        setArcadeText("TAP TO START", on: attractPrompt, color: cyan, pixelSize: 5)
+        attractPrompt.position = message.position
+        attractDisplay.addChild(attractPrompt)
+
+        let instructions = SKSpriteNode()
+        setArcadeText("CHANGE EVERY TILE", on: instructions, color: amber, pixelSize: 3)
+        instructions.position = CGPoint(x: frame.midX, y: frame.minY + frame.height * 0.085)
+        attractDisplay.addChild(instructions)
     }
-    
-    func touchMoved(toPoint pos : CGPoint) {
-        
+
+    private func showAttractMode() {
+        Grid?.reset(gridlevel: 1)
+        Tiles?.drawTiles(round: 1)
+        targetTile?.texture = SKTexture(imageNamed: "square_blue")
+        QBert?.reset()
+        message.removeAllActions()
+        message.alpha = 0
+        attractDisplay.isHidden = false
+        attractPrompt.alpha = 1
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+
+        attractPrompt.run(.repeatForever(.sequence([
+            .wait(forDuration: 0.85), .fadeAlpha(to: 0.22, duration: 0),
+            .wait(forDuration: 0.38), .fadeAlpha(to: 1, duration: 0),
+        ])))
+
+        let demo = SKAction.sequence([
+            .run { [weak self] in
+                self?.Tiles?.sweepTiles()
+                self?.QBert?.playAttractDemo()
+            },
+            .wait(forDuration: 6),
+        ])
+        attractDisplay.run(.repeatForever(demo), withKey: "demo")
     }
-    
-    func touchUp(atPoint pos : CGPoint) {
-        
-        
-        
+
+    private func showMessage(_ text: String, color: UIColor, hold: TimeInterval = 1.2) {
+        message.removeAllActions()
+        setArcadeText(text, on: message, color: color, pixelSize: 5)
+        message.alpha = 1
+        message.setScale(1)
+        let entrance: SKAction
+        if UIAccessibility.isReduceMotionEnabled {
+            entrance = .wait(forDuration: 0)
+        } else {
+            message.setScale(0.88)
+            entrance = .sequence([.scale(to: 1.08, duration: 0.08), .scale(to: 1, duration: 0.10)])
+        }
+        message.run(.sequence([entrance, .wait(forDuration: hold), .fadeOut(withDuration: 0.12)]))
     }
-    
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        
-        for t in touches { self.touchDown(atPoint: t.location(in: self)) }
-    }
-    
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        for t in touches { self.touchMoved(toPoint: t.location(in: self)) }
-    }
-    
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        for t in touches { self.touchUp(atPoint: t.location(in: self)) }
-    }
-    
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        for t in touches { self.touchUp(atPoint: t.location(in: self)) }
-    }
-    
-    
-    override func update(_ currentTime: TimeInterval) {
-        // Called before each frame is rendered
-    }
-    
-    // MARK: - Message Animation Helpers
-    
-    func removeStatusLabelBackground() {
-        // Look for any background shapes that might be behind the status label
-        // Check parent and siblings for rectangles or background shapes
-        if let statusLabel = self.statusLabel {
-            // Check the label's parent for background shapes
-            if let parent = statusLabel.parent {
-                for child in parent.children {
-                    // Look for shape nodes that might be backgrounds
-                    if let shapeNode = child as? SKShapeNode,
-                       child != statusLabel,
-                       abs(child.position.x - statusLabel.position.x) < 200,
-                       abs(child.position.y - statusLabel.position.y) < 100 {
-                        // Make it transparent
-                        shapeNode.fillColor = .clear
-                        shapeNode.strokeColor = .clear
-                        shapeNode.alpha = 0.0
-                    }
-                    // Also check for sprite nodes that might be backgrounds
-                    if let spriteNode = child as? SKSpriteNode,
-                       child != statusLabel,
-                       child.name?.contains("background") == true || child.name?.contains("status") == true {
-                        spriteNode.alpha = 0.0
+
+    private func setArcadeText(_ text: String, on sprite: SKSpriteNode, color: UIColor, pixelSize: CGFloat) {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: 6 * text.count + 5, height: 13)
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { renderer in
+            let context = renderer.cgContext
+            context.setFillColor(UIColor.black.withAlphaComponent(0.92).cgColor)
+            context.fill(CGRect(x: 0, y: 0, width: size.width, height: size.height))
+            context.setFillColor(color.cgColor)
+            for (column, character) in text.enumerated() {
+                guard let rows = Self.arcadeGlyphs[character] else { continue }
+                for (row, bits) in rows.enumerated() {
+                    for pixel in 0..<5 where bits & (16 >> pixel) != 0 {
+                        context.fill(CGRect(x: 3 + column * 6 + pixel, y: 3 + row, width: 1, height: 1))
                     }
                 }
             }
         }
+        let texture = SKTexture(image: image)
+        texture.filteringMode = .nearest
+        sprite.texture = texture
+        sprite.size = CGSize(width: size.width * pixelSize, height: size.height * pixelSize)
     }
-    
-    func setupStatusLabelGlow() {
-        guard let statusLabel = self.statusLabel else { return }
-        
-        // Remove any existing background or glow effects
-        statusLabel.removeAllChildren()
-        
-        // Create glow effect using multiple shadow labels
-        let glowColors: [UIColor] = [
-            UIColor.black.withAlphaComponent(0.9),
-            UIColor.black.withAlphaComponent(0.7),
-            UIColor.black.withAlphaComponent(0.5),
-            UIColor.black.withAlphaComponent(0.3)
-        ]
-        
-        let glowOffsets: [(CGFloat, CGFloat)] = [
-            (0, 0),   // Direct shadow
-            (3, 3),   // First offset shadow
-            (6, 6),   // Second offset shadow
-            (9, 9)    // Outer glow
-        ]
-        
-        for (index, color) in glowColors.enumerated() {
-            let glowLabel = SKLabelNode()
-            glowLabel.fontName = statusLabel.fontName
-            glowLabel.fontSize = statusLabel.fontSize
-            glowLabel.fontColor = color
-            glowLabel.text = statusLabel.text
-            glowLabel.horizontalAlignmentMode = statusLabel.horizontalAlignmentMode
-            glowLabel.verticalAlignmentMode = statusLabel.verticalAlignmentMode
-            glowLabel.position = CGPoint(x: glowOffsets[index].0, y: -glowOffsets[index].1)
-            glowLabel.zPosition = -1 - CGFloat(index)
-            glowLabel.name = "glow_\(index)"
-            statusLabel.addChild(glowLabel)
-        }
-    }
-    
-    func updateGlowText(_ text: String) {
-        guard let statusLabel = self.statusLabel else { return }
-        
-        // Update main label
-        statusLabel.text = text
-        
-        // Update all glow labels
-        for i in 0..<4 {
-            if let glowLabel = statusLabel.childNode(withName: "glow_\(i)") as? SKLabelNode {
-                glowLabel.text = text
-            }
-        }
-    }
-    
-    func createMessageAnimation() -> SKAction {
-        // Bouncy entrance animation
-        let scaleUp = SKAction.scale(to: 1.2, duration: GameConstants.messageBounceDuration / 2)
-        let scaleDown = SKAction.scale(to: 1.0, duration: GameConstants.messageBounceDuration / 2)
-        let fadeIn = SKAction.fadeIn(withDuration: GameConstants.messageAppearDuration)
-        let bounce = SKAction.sequence([scaleUp, scaleDown])
-        
-        let entrance = SKAction.group([fadeIn, bounce])
-        let wait = SKAction.wait(forDuration: GameConstants.messageDisplayDuration)
-        let fadeOut = SKAction.fadeOut(withDuration: GameConstants.messageFadeDuration)
-        
-        return SKAction.sequence([entrance, wait, fadeOut])
-    }
-    
-    func createPulsingMessageAnimation() -> SKAction {
-        // Pulsing animation for attract mode
-        let scaleUp = SKAction.scale(to: 1.1, duration: GameConstants.messagePulseDuration / 2)
-        let scaleDown = SKAction.scale(to: 1.0, duration: GameConstants.messagePulseDuration / 2)
-        let pulse = SKAction.sequence([scaleUp, scaleDown])
-        
-        let fadeIn = SKAction.fadeIn(withDuration: GameConstants.messageAppearDuration)
-        let wait = SKAction.wait(forDuration: GameConstants.messageDisplayDuration)
-        let fadeOut = SKAction.fadeOut(withDuration: GameConstants.messageFadeDuration)
-        
-        let pulseGroup = SKAction.group([pulse, fadeIn])
-        return SKAction.sequence([pulseGroup, wait, fadeOut])
-    }
-    
-    func showMessage(_ text: String, animated: Bool = true) {
-        statusLabel?.removeAllActions()
-        updateGlowText(text)
-        statusLabel?.setScale(1.0)
-        
-        if animated {
-            statusLabel?.run(createMessageAnimation())
-        } else {
-            statusLabel?.alpha = 1.0
-        }
-    }
-    
-    func showPulsingMessage(_ text: String) {
-        statusLabel?.removeAllActions()
-        updateGlowText(text)
-        statusLabel?.setScale(1.0)
-        statusLabel?.run(createPulsingMessageAnimation())
-    }
-    
-    func showCelebrationMessage(_ text: String) {
-        statusLabel?.removeAllActions()
-        updateGlowText(text)
-        statusLabel?.setScale(1.0)
-        statusLabel?.run(createCelebrationAnimation())
-    }
-    
-    func createCelebrationAnimation() -> SKAction {
-        // Exciting celebration animation with multiple bounces
-        let bigBounce = SKAction.scale(to: 1.5, duration: 0.2)
-        let settle1 = SKAction.scale(to: 0.9, duration: 0.1)
-        let bounce2 = SKAction.scale(to: 1.2, duration: 0.1)
-        let settle2 = SKAction.scale(to: 1.0, duration: 0.1)
-        
-        let fadeIn = SKAction.fadeIn(withDuration: 0.2)
-        let celebration = SKAction.sequence([bigBounce, settle1, bounce2, settle2])
-        
-        let entrance = SKAction.group([fadeIn, celebration])
-        let wait = SKAction.wait(forDuration: GameConstants.messageDisplayDuration)
-        let fadeOut = SKAction.fadeOut(withDuration: GameConstants.messageFadeDuration)
-        
-        return SKAction.sequence([entrance, wait, fadeOut])
-    }
+
+    // Five-bit rows of the bitmap lettering used by the status displays.
+    private static let arcadeGlyphs: [Character: [Int]] = [
+        "A": [14,17,17,31,17,17,17], "B": [30,17,17,30,17,17,30],
+        "C": [14,17,16,16,16,17,14], "D": [30,17,17,17,17,17,30],
+        "E": [31,16,16,30,16,16,31], "G": [14,17,16,23,17,17,14],
+        "H": [17,17,17,31,17,17,17], "I": [14,4,4,4,4,4,14],
+        "L": [16,16,16,16,16,16,31], "M": [17,27,21,21,17,17,17],
+        "N": [17,25,21,19,17,17,17], "O": [14,17,17,17,17,17,14],
+        "P": [30,17,17,30,16,16,16], "R": [30,17,17,30,20,18,17],
+        "S": [15,16,16,14,1,1,30], "T": [31,4,4,4,4,4,4],
+        "U": [17,17,17,17,17,17,14], "V": [17,17,17,17,17,10,4],
+        "Y": [17,17,10,4,4,4,4], "1": [4,12,4,4,4,4,14],
+        "!": [4,4,4,4,4,0,4],
+    ]
 }

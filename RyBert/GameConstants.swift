@@ -73,9 +73,7 @@ struct GameConstants {
     // Game settings
     static let maxLives = 3
     static let pointsPerTile = 25
-    static let level1TileCount = 28
-    static let level2PlusTileCount = 56
-    static let roundsPerLevel = 4
+    static let roundsPerLevel = 3
     
     // Animation durations
     static let jumpDuration: Double = 0.2
@@ -84,19 +82,6 @@ struct GameConstants {
     static let fadeInDuration: Double = 1.0
     static let flashDuration: Double = 0.2
     static let danceDuration: Double = 2.0
-    
-    // Message animation durations
-    static let messageAppearDuration: Double = 0.3
-    static let messageDisplayDuration: Double = 1.5
-    static let messageFadeDuration: Double = 0.3
-    static let messagePulseDuration: Double = 0.8
-    static let messageBounceDuration: Double = 0.4
-    
-    // Game messages
-    static let tapToPlayMessages = ["Tap to Play", "Start Game", "Ready to Play?", "Let's Go!", "Jump In!"]
-    static let getReadyMessages = ["Get Ready!", "Here We Go!", "Prepare Yourself!", "Ready?", "Let's Do This!"]
-    static let levelCompleteMessages = ["Level Complete!", "Well Done!", "Excellent!", "Level Cleared!", "Fantastic!", "Amazing!"]
-    static let gameOverMessages = ["Game Over", "Nice Try!", "Play Again?", "Good Game!"]
     
     // Movement deltas
     static let jumpSideDistance: CGFloat = 16
@@ -108,8 +93,6 @@ struct GameConstants {
     // Timer intervals
     static let gameTimerInterval: Double = 0.5
     static let inactivityBlinkInterval = 20
-    static let attractDanceInterval = 20
-    static let attractTextInterval = 5
     
     // Game state delays
     static let deathDelay: Double = 2.0

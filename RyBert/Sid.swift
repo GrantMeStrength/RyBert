@@ -21,14 +21,15 @@ class Sid {
     
     private var sid_frames : [SKTexture] = []
     private var sid = sid_type(active: true, sprite: SKSpriteNode(), x: 6,y: 0, c: -5, mode: false)
-    private var gamegrid = GameGrid(withLevel: 1)
-    private var myScene : SKScene?
+    private let gamegrid: GameGrid
+    private weak var myScene: SKScene?
     
     private var soundJump = SKAction.playSoundFileNamed("jump-4.mp3", waitForCompletion: false)
     private var soundDrop = SKAction.playSoundFileNamed("jump-2.mp3", waitForCompletion: false)
     
     
-    init(withScene theScene: SKScene) {
+    init(withScene theScene: SKScene, grid: GameGrid) {
+        gamegrid = grid
         
         // Create Sid
         buildSid()

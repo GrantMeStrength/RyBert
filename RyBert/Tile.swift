@@ -11,7 +11,7 @@ import GameplayKit
 class Tile {
     
     
-    private var gamegrid = GameGrid(withLevel: 1)
+    private let gamegrid: GameGrid
     private var tile_blue : SKSpriteNode?
     private var tile_yellow : SKSpriteNode?
     private var tile_red : SKSpriteNode?
@@ -25,7 +25,7 @@ class Tile {
     private var root : SKSpriteNode?
    
    
-    private var myScene : SKScene?
+    private weak var myScene: SKScene?
     
     private var disk_left : SKSpriteNode?
     private var disk_right : SKSpriteNode?
@@ -34,9 +34,8 @@ class Tile {
    // private var tile_level = 1
     private var tile_round = 1
     
-    init (withScene theScene: SKScene)
-    {
-        
+    init(withScene theScene: SKScene, grid: GameGrid) {
+        gamegrid = grid
         myScene = theScene
         
         root = SKSpriteNode()
@@ -150,63 +149,24 @@ class Tile {
     }
     
     
-    func flashTiles()
-    {
-        let rotate1 = SKAction.rotate(byAngle: 6.28319, duration: 0.2)
-        let rotate2 = SKAction.rotate(toAngle: 0, duration: 0.1)
-        let color1 = SKAction.colorize(with: UIColor(red: 1.0, green: 0.1, blue: 0.1, alpha: 1.0), colorBlendFactor: 1, duration: 0.2)
-        let color2 = SKAction.colorize(with: UIColor(red: 0.1, green: 1.0, blue: 0.1, alpha: 1.0), colorBlendFactor: 1, duration: 0.2)
-        let color3 = SKAction.colorize(with: UIColor(red: 0.1, green: 0.1, blue: 1.0, alpha: 1.0), colorBlendFactor: 1, duration: 0.2)
-        let color0 = SKAction.colorize(with: UIColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0), colorBlendFactor: 1, duration: 0.2)
-       
-        let s1 = SKAction.group([color1, rotate1])
-        let s2 = SKAction.group([color2, rotate1])
-        let s3 = SKAction.group([color3, rotate1])
-                                                        
-            
-        for tile in root!.children {
-            tile.run(SKAction.sequence([s1, s2, s3]))
-
-        }
-    
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            for tile in self.root!.children {
-               
-                 tile.run(rotate2)
-                tile.run(color0)
-            
-            }
-        }
-  
+    func flashTiles() {
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        sweepTiles(color: .white)
     }
-    
-    func danceTiles()
-    {
-        
-        
-        let size1 = SKAction.scale(to: CGSize(width: 288/4, height: 320/3.5), duration: 2.0)
-        let size2 = SKAction.scale(to: CGSize(width: 288/3, height: 320/2.5), duration: 2.0)
-        let color1 = SKAction.colorize(with: UIColor(red: 1.0, green: 0.1, blue: 0.1, alpha: 1.0), colorBlendFactor: 1, duration: 2.0)
-        let color2 = SKAction.colorize(with: UIColor(red: 0.1, green: 1.0, blue: 0.1, alpha: 1.0), colorBlendFactor: 1, duration: 2.0)
-        let color3 = SKAction.colorize(with: UIColor(red: 0.1, green: 0.1, blue: 1.0, alpha: 1.0), colorBlendFactor: 1, duration: 2.0)
-        let color0 = SKAction.colorize(with: UIColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0), colorBlendFactor: 1, duration: 2.0)
-       
-        let s1 = SKAction.group([color1, size1])
-        let s2 = SKAction.group([color2, color3])
-        let s3 = SKAction.group([color0, size2])
-                                                        
-       // root!.run(SKAction.rotate(byAngle: 6.28319, duration: 6))
-        
-        for tile in root!.children {
-            tile.run(SKAction.sequence([s1, s2, s3]))
 
+    func sweepTiles(color: UIColor = .cyan) {
+        guard let root else { return }
+        let top = root.children.map(\.position.y).max() ?? 0
+        for tile in root.children {
+            let delay = Double((top - tile.position.y) / CGFloat(GameConstants.gridTileSpacing)) * 0.09
+            tile.run(.sequence([
+                .wait(forDuration: delay),
+                .colorize(with: color, colorBlendFactor: 0.55, duration: 0.13),
+                .colorize(withColorBlendFactor: 0, duration: 0.30),
+            ]), withKey: "tileSweep")
         }
-    
     }
-    
-    
-    
-    
+
     func buildDisk() {
       let diskAtlas = SKTextureAtlas(named: "disk")
       var spinFrames: [SKTexture] = []
@@ -268,68 +228,28 @@ class Tile {
         
     }
     
-    func generateAlternateTile(atPoint pos: CGPoint, tile : Int) {
-        
-        if (tile == 2) {
-            
-            if tile_round == 1
-            {
-                
-        if let n = self.tile_blue?.copy() as! SKSpriteNode? {
-            n.position = pos
-            root!.addChild(n)
+    func generateAlternateTile(atPoint position: CGPoint, tile: Int) {
+        let prototype: SKSpriteNode?
+        switch (tile, tile_round) {
+        case (gamegrid.blue, 1): prototype = tile_blue
+        case (gamegrid.blue, 2): prototype = tile_grey_white
+        case (gamegrid.blue, 3): prototype = tile_yuck_two
+        case (gamegrid.red, 1): prototype = tile_red
+        case (gamegrid.red, 2): prototype = tile_grey_blue
+        case (gamegrid.red, 3): prototype = tile_yuck_three
+        default: return
         }
-            }
-            
-            if tile_round == 2
-            {
-                
-        if let n = self.tile_grey_white?.copy() as! SKSpriteNode? {
-            n.position = pos
-            root!.addChild(n)
-        }
-            }
-            
-            if tile_round == 3
-            {
-                
-        if let n = self.tile_yuck_two?.copy() as! SKSpriteNode? {
-            n.position = pos
-            root!.addChild(n)
-        }
-            }
-            
-        }
-        
-        else
-        {
-            if tile_round == 1
-            {
-            if let n = self.tile_red?.copy() as! SKSpriteNode? {
-                n.position = pos
-                root!.addChild(n)
-        }
-            }
-            
-            if tile_round == 2
-            {
-            if let n = self.tile_grey_blue?.copy() as! SKSpriteNode? {
-                n.position = pos
-                root!.addChild(n)
-        }
-            }
-            
-            if tile_round == 3
-            {
-            if let n = self.tile_yuck_two?.copy() as! SKSpriteNode? {
-                n.position = pos
-                root!.addChild(n)
-        }
-            }
-            
+        guard let sprite = prototype?.copy() as? SKSpriteNode, let root else { return }
+        sprite.position = position
+        root.addChild(sprite)
+        if !UIAccessibility.isReduceMotionEnabled {
+            sprite.run(.sequence([
+                .colorize(with: .white, colorBlendFactor: 0.20, duration: 0.04),
+                .colorize(withColorBlendFactor: 0, duration: 0.13),
+            ]))
         }
     }
-    
+
     func drawTiles(round : Int)
     {
         removeTiles()
@@ -344,10 +264,6 @@ class Tile {
                 if gamegrid.getTile(X: x, Y: y) == gamegrid.yellow {
                     let p = gamegrid.convertToScreenFromGrid(X: x, Y: y)
                     generateTile(atPoint: CGPoint(x: p.x, y: p.y - 40))
-                }
-                else
-                {
-                    print(gamegrid.getTile(X: x, Y: y), terminator: "")
                 }
                 
                 if gamegrid.getTile(X: x, Y: y) == gamegrid.diskLeft { // a disk
